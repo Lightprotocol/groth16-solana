@@ -1,0 +1,60 @@
+[package]
+name = "bls12-381-integration-program"
+version = "0.0.0"
+edition = "2021"
+# Highest rustc platform-tools v1.52 (cargo-build-sbf 3.1.14) ships;
+# a higher rust-version here makes build-sbf refuse the manifest.
+rust-version = "1.89"
+publish = false
+
+# Standalone, outside the root workspace (see `exclude` there): the
+# SIMD-0388 curve syscalls only execute under mollusk-svm 0.13+
+# (Agave 4.0), while tests/program stays on mollusk 0.3 and the
+# profiler built on it. Two Agave generations must not share a lockfile.
+# Once the workspace moves to a mollusk that registers these syscalls,
+# this crate folds into tests/program and the exact pins below go away.
+[workspace]
+
+# Verifies BLS12-381 Groth16 proofs inside an instruction, in the shapes
+# of tests/program: plain gnark proofs with 1/2/4/8 public inputs, plus
+# an arkworks known-answer vector and the two decompression syscalls.
+# `just bench-bls` measures per-instruction CU with mollusk and
+# regenerates BENCHMARKS-bls12-381.md.
+#
+# build.rs regenerates the gnark fixtures deterministically via
+# `go run ./cmd/benchgen -curve bls12-381` and bakes the verifying keys
+# into `.rodata`, like tests/program, so it needs the Go toolchain.
+
+[lints.rust.unexpected_cfgs]
+level = "warn"
+check-cfg = ["cfg(target_os, values(\"solana\"))"]
+
+[lib]
+crate-type = ["cdylib", "lib"]
+
+[features]
+default = ["insecure-test-setup"]
+# The baked vks come from a seeded gnark setup, so their secret setup
+# scalars are public; the generated files do not compile without this
+# feature.
+insecure-test-setup = []
+
+[dependencies]
+# `cpi` for set_return_data (decompression instructions).
+pinocchio = { version = "0.10", features = ["cpi"] }
+groth16-solana = { path = "../..", features = ["bls12-381"] }
+
+[build-dependencies]
+groth16-solana = { path = "../..", features = ["gnark-vk", "bls12-381"] }
+
+[dev-dependencies]
+# mollusk-svm 0.18 needs rustc 1.99; 0.13.4 + loader 4.0.0 (Agave 4.0)
+# build on the CI toolchain and register the BLS12-381 syscalls. The
+# instruction/pubkey pins keep one copy of those crates in the graph.
+mollusk-svm = "=0.13.4"
+solana-bpf-loader-program = "=4.0.0"
+solana-instruction = "3.2"
+solana-pubkey = "~4.1"
+solana-program-error = "3"
+# Host G1 addition, to build the Gt-last-byte forgery.
+solana-bls12-381-syscall = "0.1.1"
