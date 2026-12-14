@@ -35,6 +35,10 @@
 //! Multi-commitment circuits (`outerLen > 1` or `nbCommitmentKeys > 1`)
 //! are rejected. Commitment-free circuits parse and produce a
 //! [`Groth16VerifyingkeyOwned`] with `vk_commitment` set to `None`.
+//!
+//! With the `bls12-381` feature, [`bls12_381`] has the same parser and
+//! generator for BLS12-381 vks: the same layout with 96-byte G1 and
+//! 192-byte G2 points, and every point is validated.
 
 #[cfg(not(target_os = "solana"))]
 extern crate std;
@@ -48,6 +52,9 @@ use alloc::format;
 #[cfg(not(target_os = "solana"))]
 use alloc::string::String;
 use alloc::vec::Vec;
+
+#[cfg(feature = "bls12-381")]
+pub mod bls12_381;
 
 /// Owned counterpart of [`Groth16Verifyingkey`]. The borrowed form
 /// holds `&'a [[u8; 64]]` slices, which suits embedding as a
@@ -116,8 +123,8 @@ pub fn parse_gnark_vk_bytes(bytes: &[u8]) -> Result<Groth16VerifyingkeyOwned, Gr
 /// BLS12-381). gnark writes the same sequence for both curves.
 struct RawVk<const G1: usize, const G2: usize> {
     alpha_g1: [u8; G1],
-    // [β]1 and [δ]1 are unused by the verifier; kept for a parser
-    // that validates every point.
+    // [β]1 and [δ]1 are unused by the verifier; only the BLS12-381
+    // parser reads them, to validate them.
     #[allow(dead_code)]
     beta_g1: [u8; G1],
     beta_g2: [u8; G2],
