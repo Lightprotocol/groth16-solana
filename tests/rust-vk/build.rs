@@ -16,8 +16,9 @@ fn main() {
 
     // Only generate if the verification_key.json exists
     if std::path::Path::new(vk_json_path).exists() {
-        // A throwaway single-contribution phase 2 rerun on every
-        // circuit build: test-only, so the generated file needs the
+        // A single phase 2 contribution from a fixed public beacon
+        // (deterministic, so the committed file stays unchanged):
+        // test-only, so the generated file needs the
         // `insecure-test-setup` feature.
         generate_vk_file(
             vk_json_path,
