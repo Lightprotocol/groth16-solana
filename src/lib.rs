@@ -1,10 +1,12 @@
-//! Groth16 zero-knowledge proof verification with Solana alt_bn128 syscalls.
+//! Groth16 zero-knowledge proof verification with Solana alt_bn128 (BN254) and
+//! BLS12-381 syscalls.
 //!
 //! A plain Groth16 verify costs 78,293–108,762 CU and a BSB22 verify
 //! 134,766–165,238 CU, for 1 to 8 public inputs (see
 //! [Benchmarks](#benchmarks)).
 //!
-//! The syscalls ship with Solana 1.18 onward and are active on mainnet-beta.
+//! The alt_bn128 syscalls ship with Solana 1.18 onward and are active on
+//! mainnet-beta.
 //!
 //! Inputs are big-endian `u8` arrays.
 //!

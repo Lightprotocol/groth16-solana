@@ -24,7 +24,7 @@ check-cfg = ['cfg(target_os, values("solana"))']
 name = "groth16-solana"
 version = "0.3.1"
 edition = "2021"
-description = "groth16 verification with solana alt_bn128 syscalls"
+description = "groth16 verification with solana alt_bn128 and BLS12-381 syscalls"
 repository = "https://github.com/Lightprotocol/groth16-solana"
 license = "MIT"
 
