@@ -103,14 +103,70 @@ pub fn proving_key_sha256(path: impl AsRef<Path>) -> io::Result<[u8; 32]> {
     Ok(hasher.finalize().into())
 }
 
-/// Whether `vk_delta_g2 == vk_gamma_g2`. snarkjs `groth16 setup`
-/// (`zkey_new.js`) and gnark mpcsetup phase 2 (`phase2.go`) both start
-/// delta at the G2 generator, which is also their gamma; only a
-/// phase-2 contribution moves it. With gamma equal to delta,
-/// `e(L, γ)·e(C, δ)` equals `e(L + C, δ)`, so the proof
+/// Whether `vk_delta_g2` is `vk_gamma_g2` or its negation `-vk_gamma_g2`.
+///
+/// snarkjs `groth16 setup` (`zkey_new.js`) and gnark mpcsetup phase 2
+/// (`phase2.go`) both start delta at the G2 generator, which is also
+/// their gamma; only a phase-2 contribution moves it. With gamma equal
+/// to delta, `e(L, γ)·e(C, δ)` equals `e(L + C, δ)`, so the proof
 /// `A = α, B = β, C = -L(x)` verifies for every public input `x`.
-pub(crate) fn delta_equals_gamma(vk_gamma_g2: &[u8], vk_delta_g2: &[u8]) -> bool {
+///
+/// `δ = -γ` is just as forgeable: `e(L, γ)·e(C, δ)` equals
+/// `e(L - C, γ)`, so `A = α, B = β, C = L(x)` verifies. No honest setup
+/// produces it, but its bytes differ from gamma's, so it needs its own
+/// check.
+///
+/// Both points are 128-byte G2 encodings (`x_c1 || x_c0 || y_c1 ||
+/// y_c0`, 32-byte big-endian each). The check is byte-level and does
+/// not validate the points.
+pub(crate) fn delta_equals_plus_minus_gamma(vk_gamma_g2: &[u8], vk_delta_g2: &[u8]) -> bool {
     vk_gamma_g2 == vk_delta_g2
+        || negate_g2_be(vk_gamma_g2).is_some_and(|neg_gamma| neg_gamma[..] == *vk_delta_g2)
+}
+
+/// BN254 base field (Fq) modulus as 32 big-endian bytes:
+/// 21888242871839275222246405745257275088696311157297823662689037894645226208583.
+/// The `fq_modulus_constant_matches_ark` test pins it to
+/// `ark_bn254::Fq::MODULUS`.
+const FQ_MODULUS_BE: [u8; 32] = [
+    0x30, 0x64, 0x4e, 0x72, 0xe1, 0x31, 0xa0, 0x29, 0xb8, 0x50, 0x45, 0xb6, 0x81, 0x81, 0x58, 0x5d,
+    0x97, 0x81, 0x6a, 0x91, 0x68, 0x71, 0xca, 0x8d, 0x3c, 0x20, 0x8c, 0x16, 0xd8, 0x7c, 0xfd, 0x47,
+];
+
+/// `-c mod p` for a canonical Fq element `c` (32 bytes big-endian):
+/// `p - c`, and 0 for 0. `None` if `c` is not 32 bytes or not below `p`.
+fn negate_fq_be(c: &[u8]) -> Option<[u8; 32]> {
+    let c: &[u8; 32] = c.try_into().ok()?;
+    if *c == [0u8; 32] {
+        return Some([0u8; 32]);
+    }
+    if *c >= FQ_MODULUS_BE {
+        return None;
+    }
+    let mut out = [0u8; 32];
+    let mut borrow = 0u16;
+    for i in (0..32).rev() {
+        let diff = 0x100 + u16::from(FQ_MODULUS_BE[i]) - u16::from(c[i]) - borrow;
+        out[i] = diff as u8;
+        borrow = u16::from(diff < 0x100);
+    }
+    Some(out)
+}
+
+/// Negate a BN254 G2 point in the vk byte layout (128 bytes, `x_c1 ||
+/// x_c0 || y_c1 || y_c0`, 32-byte big-endian each): `-(x, y) = (x, -y)`,
+/// with both Fq components of `y` negated. All zeros (the identity)
+/// maps to itself. `None` if the input is not 128 bytes or a `y`
+/// component is not below `p`.
+fn negate_g2_be(g2: &[u8]) -> Option<[u8; 128]> {
+    let g2: &[u8; 128] = g2.try_into().ok()?;
+    let mut out = *g2;
+    let (_, y) = out.split_at_mut(64);
+    for c in y.chunks_exact_mut(32) {
+        let neg = negate_fq_be(c)?;
+        c.copy_from_slice(&neg);
+    }
+    Some(out)
 }
 
 /// Warning comment for the top of a generated file; empty for
@@ -445,5 +501,81 @@ mod tests {
                 "unexpected result for {bad:?}: {err:?}"
             );
         }
+    }
+
+    /// A G2 point in the vk byte layout: `x_c1 || x_c0 || y_c1 || y_c0`,
+    /// 32-byte big-endian each.
+    fn g2_vk_bytes(p: &ark_bn254::G2Affine) -> [u8; 128] {
+        use ark_ff::{BigInteger, PrimeField};
+        let mut out = [0u8; 128];
+        for (chunk, c) in out
+            .chunks_exact_mut(32)
+            .zip([p.x.c1, p.x.c0, p.y.c1, p.y.c0])
+        {
+            chunk.copy_from_slice(&c.into_bigint().to_bytes_be());
+        }
+        out
+    }
+
+    fn g2_generator() -> ark_bn254::G2Affine {
+        ark_bn254::G2Affine::new(ark_bn254::g2::G2_GENERATOR_X, ark_bn254::g2::G2_GENERATOR_Y)
+    }
+
+    #[test]
+    fn fq_modulus_constant_matches_ark() {
+        use ark_ff::{BigInteger, PrimeField};
+        assert_eq!(FQ_MODULUS_BE.to_vec(), ark_bn254::Fq::MODULUS.to_bytes_be());
+    }
+
+    #[test]
+    fn negate_g2_be_matches_ark() {
+        let g = g2_generator();
+        // The generator and a multiple with no zero y component.
+        let p = ark_bn254::G2Affine::from(g * ark_bn254::Fr::from(0x1234_5678u64));
+        for point in [g, p] {
+            assert_eq!(
+                negate_g2_be(&g2_vk_bytes(&point)),
+                Some(g2_vk_bytes(&-point))
+            );
+        }
+    }
+
+    #[test]
+    fn negate_g2_be_edge_cases() {
+        // Identity (all zeros) and a zero y component stay zero instead
+        // of becoming the non-canonical p.
+        assert_eq!(negate_g2_be(&[0u8; 128]), Some([0u8; 128]));
+        let mut g2 = [0u8; 128];
+        g2[127] = 3;
+        let neg = negate_g2_be(&g2).unwrap();
+        assert_eq!(neg[64..96], [0u8; 32]);
+        let mut p_minus_3 = FQ_MODULUS_BE;
+        p_minus_3[31] -= 3;
+        assert_eq!(neg[96..], p_minus_3);
+        // A y component >= p and wrong lengths have no negation.
+        g2[64..96].copy_from_slice(&FQ_MODULUS_BE);
+        assert_eq!(negate_g2_be(&g2), None);
+        assert_eq!(negate_g2_be(&[1u8; 127]), None);
+        assert_eq!(negate_g2_be(&[1u8; 129]), None);
+    }
+
+    #[test]
+    fn delta_equals_plus_minus_gamma_detects_both_signs() {
+        let gamma = g2_generator();
+        let other = ark_bn254::G2Affine::from(gamma * ark_bn254::Fr::from(2u64));
+        let gamma_bytes = g2_vk_bytes(&gamma);
+        assert!(delta_equals_plus_minus_gamma(&gamma_bytes, &gamma_bytes));
+        assert!(delta_equals_plus_minus_gamma(
+            &gamma_bytes,
+            &g2_vk_bytes(&-gamma)
+        ));
+        assert!(!delta_equals_plus_minus_gamma(
+            &gamma_bytes,
+            &g2_vk_bytes(&other)
+        ));
+        assert!(!delta_equals_plus_minus_gamma(
+            &gamma_bytes,
+            &g2_vk_bytes(&-other)
+        ));
     }
 }

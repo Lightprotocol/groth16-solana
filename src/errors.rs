@@ -72,9 +72,9 @@ pub enum Groth16Error {
     #[error("Bsb22InconsistentCommitmentState")]
     Bsb22InconsistentCommitmentState,
     /// The vk was declared `SetupKind::Production` but its delta equals
-    /// its gamma: the setup had no phase-2 contribution, so anyone can
-    /// build a proof for any public inputs from the vk alone. Declare
-    /// it `SetupKind::InsecureTest` if it is a test setup.
+    /// its gamma (the setup had no phase-2 contribution) or `-gamma`, so
+    /// anyone can build a proof for any public inputs from the vk alone.
+    /// Declare it `SetupKind::InsecureTest` if it is a test setup.
     #[cfg(feature = "gnark-vk")]
     #[error("ForgeableProductionVk")]
     ForgeableProductionVk,

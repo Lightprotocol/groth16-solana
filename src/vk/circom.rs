@@ -45,9 +45,9 @@ pub enum VkParseError {
     InvalidData(String),
 
     #[error(
-        "vk_delta_2 equals vk_gamma_2: the setup had no phase-2 contribution, so anyone \
-         can build a proof for any public inputs from the vk alone; declare it \
-         SetupKind::InsecureTest if it is a test setup"
+        "vk_delta_2 equals vk_gamma_2 or its negation: anyone can build a proof for any \
+         public inputs from the vk alone (delta == gamma means the setup had no phase-2 \
+         contribution); declare it SetupKind::InsecureTest if it is a test setup"
     )]
     ForgeableProductionVk,
 }
@@ -163,7 +163,7 @@ fn process_g2_component(components: &[String]) -> Result<(Vec<u8>, Vec<u8>), VkP
 /// and the `VERIFYINGKEY_PROVING_KEY_SHA256` / `VERIFYINGKEY_INSECURE_TEST_SETUP`
 /// consts (see [`crate::vk::setup`]). Fails with
 /// [`VkParseError::ForgeableProductionVk`] when `setup` is
-/// [`SetupKind::Production`] but delta equals gamma.
+/// [`SetupKind::Production`] but delta equals gamma or `-gamma`.
 pub fn parse_vk_json_to_rust_string(
     json_content: &str,
     setup: SetupKind,
@@ -250,7 +250,9 @@ pub fn parse_vk_json_to_rust_string(
         delta_bytes.extend_from_slice(&part0);
         delta_bytes.extend_from_slice(&part1);
     }
-    if setup == SetupKind::Production && setup::delta_equals_gamma(&gamma_bytes, &delta_bytes) {
+    if setup == SetupKind::Production
+        && setup::delta_equals_plus_minus_gamma(&gamma_bytes, &delta_bytes)
+    {
         return Err(VkParseError::ForgeableProductionVk);
     }
     output.push_str(

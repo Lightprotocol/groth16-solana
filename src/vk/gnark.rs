@@ -223,7 +223,8 @@ fn byte_list(bytes: &[u8]) -> String {
 /// `<const_name>_INSECURE_TEST_SETUP` consts (see [`crate::vk::setup`]).
 ///
 /// Returns [`Groth16Error::ForgeableProductionVk`] when `setup` is
-/// [`SetupKind::Production`] but the vk's delta equals its gamma.
+/// [`SetupKind::Production`] but the vk's delta equals its gamma or
+/// `-gamma`.
 ///
 /// # Feature gating
 ///
@@ -240,7 +241,8 @@ fn bsb22_vk_to_rust_const(
     setup: SetupKind,
     proving_key_sha256: &[u8; 32],
 ) -> Result<String, Groth16Error> {
-    if setup == SetupKind::Production && setup::delta_equals_gamma(&vk.vk_gamma_g2, &vk.vk_delta_g2)
+    if setup == SetupKind::Production
+        && setup::delta_equals_plus_minus_gamma(&vk.vk_gamma_g2, &vk.vk_delta_g2)
     {
         return Err(Groth16Error::ForgeableProductionVk);
     }
@@ -545,6 +547,39 @@ mod tests {
         let err = bsb22_vk_to_rust_const(&vk, "VERIFYINGKEY", SetupKind::Production, &[9u8; 32])
             .unwrap_err();
         assert_eq!(err, Groth16Error::ForgeableProductionVk);
+    }
+
+    #[test]
+    fn bsb22_vk_to_rust_const_rejects_production_vk_with_delta_equal_neg_gamma() {
+        // Delta = -gamma: forgeable like delta = gamma, but the bytes
+        // differ, so a plain byte comparison misses it.
+        let mut vk = parse_gnark_vk_bytes(VK_BYTES).unwrap();
+        vk.vk_delta_g2 = neg_g2_with_ark(&vk.vk_gamma_g2);
+        assert_ne!(vk.vk_delta_g2, vk.vk_gamma_g2);
+        let err = bsb22_vk_to_rust_const(&vk, "VERIFYINGKEY", SetupKind::Production, &[9u8; 32])
+            .unwrap_err();
+        assert_eq!(err, Groth16Error::ForgeableProductionVk);
+    }
+
+    #[test]
+    fn bsb22_vk_to_rust_const_accepts_insecure_test_vk_with_delta_equal_neg_gamma() {
+        let mut vk = parse_gnark_vk_bytes(VK_BYTES).unwrap();
+        vk.vk_delta_g2 = neg_g2_with_ark(&vk.vk_gamma_g2);
+        let src = bsb22_vk_to_rust_const(&vk, "VERIFYINGKEY", SetupKind::InsecureTest, &[9u8; 32])
+            .unwrap();
+        assert!(src.contains("pub const VERIFYINGKEY_INSECURE_TEST_SETUP: bool = true;"));
+    }
+
+    /// `-g2` for a G2 point in the vk byte layout (x_c1 || x_c0 ||
+    /// y_c1 || y_c0, 32-byte big-endian each), computed with arkworks.
+    fn neg_g2_with_ark(g2: &[u8; 128]) -> [u8; 128] {
+        use ark_ff::{BigInteger, PrimeField};
+        let mut out = *g2;
+        for chunk in out[64..].chunks_exact_mut(32) {
+            let c = ark_bn254::Fq::from_be_bytes_mod_order(chunk);
+            chunk.copy_from_slice(&(-c).into_bigint().to_bytes_be());
+        }
+        out
     }
 
     #[test]

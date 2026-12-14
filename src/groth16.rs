@@ -637,6 +637,49 @@ mod tests {
         );
     }
 
+    /// `-gamma` from `gamma` bytes (x_c1 || x_c0 || y_c1 || y_c0, each
+    /// 32 bytes big-endian): y is negated in Fq2, i.e. each of its two
+    /// Fq components c becomes -c, computed with arkworks.
+    fn neg_g2_with_ark(g2: &[u8; 128]) -> [u8; 128] {
+        let mut out = *g2;
+        for chunk in out[64..].chunks_exact_mut(32) {
+            let c = ark_bn254::Fq::from_be_bytes_mod_order(chunk);
+            chunk.copy_from_slice(&(-c).into_bigint().to_bytes_be());
+        }
+        out
+    }
+
+    /// With `delta = -gamma`, `e(L, γ)·e(C, δ)` equals `e(L - C, γ)`, so
+    /// `A = α, B = β, C = L(x)` verifies for every public input `x`.
+    /// The bytes of `-gamma` differ from those of `gamma`, so
+    /// `delta == gamma` alone does not catch this vk.
+    #[test]
+    fn delta_equal_neg_gamma_vk_accepts_forged_proof() {
+        let vk = Groth16Verifyingkey {
+            vk_delta_g2: neg_g2_with_ark(&VERIFYING_KEY.vk_gamma_g2),
+            ..VERIFYING_KEY
+        };
+        assert_ne!(vk.vk_delta_g2, vk.vk_gamma_g2);
+        let inputs: [[u8; 32]; 9] = core::array::from_fn(|i| {
+            let mut input = [0u8; 32];
+            if let Some(last) = input.last_mut() {
+                *last = i as u8 + 7;
+            }
+            input
+        });
+        let mut prepare =
+            Groth16Verifier::new(&[0u8; 64], &[0u8; 128], &[0u8; 64], &inputs, &vk).unwrap();
+        prepare.prepare_inputs::<true>().unwrap();
+        let proof_a = negate_g1_be(&vk.vk_alpha_g1);
+        let proof_c = prepare.prepared_public_inputs;
+        assert_eq!(
+            Groth16Verifier::new(&proof_a, &vk.vk_beta_g2, &proof_c, &inputs, &vk)
+                .unwrap()
+                .verify(),
+            Ok(())
+        );
+    }
+
     #[test]
     fn test_is_less_than_bn254_field_size_be() {
         let bytes = [0u8; 32];

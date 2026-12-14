@@ -72,6 +72,30 @@ fn rejects_production_vk_with_delta_equal_gamma() {
     );
 }
 
+/// BN254 base field modulus p minus 3 and minus 4: the negations of
+/// the dummy gamma y components "3" and "4".
+const P_MINUS_3: &str =
+    "21888242871839275222246405745257275088696311157297823662689037894645226208580";
+const P_MINUS_4: &str =
+    "21888242871839275222246405745257275088696311157297823662689037894645226208579";
+
+#[test]
+fn rejects_production_vk_with_delta_equal_neg_gamma() {
+    // Delta = -gamma = (x, -y): forgeable like delta = gamma, but the
+    // bytes differ.
+    let json = MINIMAL_VK_JSON.replace(
+        r#""vk_delta_2": [["1", "2"], ["3", "4"], ["1", "0"]]"#,
+        &format!(r#""vk_delta_2": [["1", "2"], ["{P_MINUS_3}", "{P_MINUS_4}"], ["1", "0"]]"#),
+    );
+    assert_ne!(json, MINIMAL_VK_JSON);
+    let err = parse_vk_json_to_rust_string(&json, SetupKind::Production, &[0u8; 32]).unwrap_err();
+    assert!(
+        matches!(err, VkParseError::ForgeableProductionVk),
+        "unexpected error: {}",
+        err
+    );
+}
+
 #[test]
 fn rejects_empty_ic() {
     let json = MINIMAL_VK_JSON.replace(r#"[["1", "2", "1"]]"#, "[]");
