@@ -35,8 +35,44 @@
 //!   `verification_key.json`. [src/vk/circom.rs](src/vk/circom.rs)
 //! - `circom` — converts circom-prover proofs to the verifier's byte format.
 //!   [src/proof_parser.rs](src/proof_parser.rs)
+//! - `bls12-381` — Groth16 over BLS12-381 in `groth16_solana::bls12_381`,
+//!   through the SIMD-0388 `sol_curve_*` syscalls (active on mainnet since
+//!   epoch 986). Plain proofs only. With `gnark-vk`, `vk::gnark::bls12_381`
+//!   parses and generates BLS12-381 vks. [src/bls12_381](src/bls12_381)
 //! - `bsb22-test` — re-exports the hash-to-field internals for the
 //!   differential FFI tests. Test-only, not a stable API.
+//!
+//! # BLS12-381
+//!
+//! `bls12_381::Groth16Verifier` mirrors the BN254 API with 96-byte G1 and
+//! 192-byte G2 points (uncompressed big-endian, Zcash layout, G2 as
+//! `c1 ‖ c0`, the layout of arkworks and gnark-crypto) and 32-byte scalars.
+//! As with BN254, the caller passes `-A` (`negate_g1_be`). Differences that
+//! matter when porting:
+//!
+//! - The point at infinity is `G1_INFINITY_BE` / `G2_INFINITY_BE` (flag
+//!   `0x40`). All-zero bytes are not a point: every syscall rejects them.
+//! - A public input `>= r` is rejected, never reduced.
+//! - The 576-byte `Gt` pairing result is compared in full against the
+//!   identity, not by its last byte.
+//! - The curve syscalls come from `solana-define-syscall` 5.4, whose
+//!   `sol_curve_pairing_map` signature differs from the one `pinocchio`
+//!   0.10 re-exports.
+//!
+//! On the host, the same API runs on Anza's `solana-bls12-381-syscall`. The
+//! SBF tests in `tests/program-bls12-381` run it under `mollusk-svm`
+//! 0.13.4 (Agave 4.0).
+//!
+//! | Public inputs | Groth16 (BLS12-381) |
+//! |--------------:|--------------------:|
+//! | 1 | 69,824 |
+//! | 2 | 74,861 |
+//! | 4 | 84,810 |
+//! | 8 | 104,390 |
+//!
+//! Whole-instruction CU under mollusk, see
+//! [BENCHMARKS-bls12-381.md](./BENCHMARKS-bls12-381.md) for toolchain
+//! versions and the other instructions.
 //!
 //! # Verifying key setup metadata
 //!
