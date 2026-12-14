@@ -97,28 +97,67 @@ impl Groth16VerifyingkeyOwned {
 /// - a non-empty committed-wires list (the circuit commits to public
 ///   inputs) → [`Groth16Error::Bsb22CommittedPublicInputsUnsupported`].
 pub fn parse_gnark_vk_bytes(bytes: &[u8]) -> Result<Groth16VerifyingkeyOwned, Groth16Error> {
+    let vk = parse_raw::<64, 128>(bytes)?;
+    Ok(Groth16VerifyingkeyOwned {
+        nr_pubinputs: vk.nr_pubinputs,
+        vk_alpha_g1: vk.alpha_g1,
+        vk_beta_g2: vk.beta_g2,
+        vk_gamma_g2: vk.gamma_g2,
+        vk_delta_g2: vk.delta_g2,
+        vk_ic: vk.k,
+        vk_commitment: vk
+            .commitment_key
+            .map(|(g2, g_sigma_neg_g2)| CommitmentVerifyingKey { g2, g_sigma_neg_g2 }),
+    })
+}
+
+/// A `WriteRawTo` binary split into its points: `G1`/`G2` are the
+/// curve's uncompressed point sizes (64/128 for BN254, 96/192 for
+/// BLS12-381). gnark writes the same sequence for both curves.
+struct RawVk<const G1: usize, const G2: usize> {
+    alpha_g1: [u8; G1],
+    // [β]1 and [δ]1 are unused by the verifier; kept for a parser
+    // that validates every point.
+    #[allow(dead_code)]
+    beta_g1: [u8; G1],
+    beta_g2: [u8; G2],
+    gamma_g2: [u8; G2],
+    #[allow(dead_code)]
+    delta_g1: [u8; G1],
+    delta_g2: [u8; G2],
+    k: Vec<[u8; G1]>,
+    /// `(G, GSigmaNeg)` of the single BSB22 commitment key.
+    commitment_key: Option<([u8; G2], [u8; G2])>,
+    nr_pubinputs: usize,
+}
+
+/// Splits a `WriteRawTo` binary; the rejections are the ones listed on
+/// [`parse_gnark_vk_bytes`]. Points are copied, not checked.
+fn parse_raw<const G1: usize, const G2: usize>(
+    bytes: &[u8],
+) -> Result<RawVk<G1, G2>, Groth16Error> {
     let mut cursor = Cursor::new(bytes);
 
-    let vk_alpha_g1 = cursor.take_64()?;
-    cursor.skip(64)?; // beta_g1, unused by verifier
-    let vk_beta_g2 = cursor.take_128()?;
-    let vk_gamma_g2 = cursor.take_128()?;
-    cursor.skip(64)?; // delta_g1, unused by verifier
-    let vk_delta_g2 = cursor.take_128()?;
+    let alpha_g1 = cursor.array()?;
+    let beta_g1 = cursor.array()?; // unused by the verifier
+    let beta_g2 = cursor.array()?;
+    let gamma_g2 = cursor.array()?;
+    let delta_g1 = cursor.array()?; // unused by the verifier
+    let delta_g2 = cursor.array()?;
 
     let nb_k = cursor.u32()? as usize;
     if nb_k == 0 {
         return Err(Groth16Error::Bsb22InvalidVerifyingKeyBinary);
     }
     // nbK is untrusted input: prove the buffer actually holds nbK
-    // 64-byte K entries before using it as an allocation size, so a
+    // G1-sized K entries before using it as an allocation size, so a
     // malformed blob cannot force a huge allocation.
-    if nb_k > cursor.remaining() / 64 {
+    if nb_k > cursor.remaining() / G1 {
         return Err(Groth16Error::Bsb22InvalidVerifyingKeyBinary);
     }
-    let mut vk_ic = Vec::with_capacity(nb_k);
+    let mut k = Vec::with_capacity(nb_k);
     for _ in 0..nb_k {
-        vk_ic.push(cursor.take_64()?);
+        k.push(cursor.array()?);
     }
 
     // Trailing PublicAndCommitmentCommitted: [][]uint64
@@ -153,10 +192,8 @@ pub fn parse_gnark_vk_bytes(bytes: &[u8]) -> Result<Groth16VerifyingkeyOwned, Gr
         return Err(Groth16Error::Bsb22InvalidVerifyingKeyBinary);
     }
 
-    let vk_commitment = if nb_commitments == 1 {
-        let g2 = cursor.take_128()?;
-        let g_sigma_neg_g2 = cursor.take_128()?;
-        Some(CommitmentVerifyingKey { g2, g_sigma_neg_g2 })
+    let commitment_key = if nb_commitments == 1 {
+        Some((cursor.array()?, cursor.array()?))
     } else {
         None
     };
@@ -176,7 +213,7 @@ pub fn parse_gnark_vk_bytes(bytes: &[u8]) -> Result<Groth16VerifyingkeyOwned, Gr
     //
     // For BSB22 single-commitment: nr_pubinputs = nbK - 2.
     // For standard Groth16:                 nr_pubinputs = nbK - 1.
-    let nr_pubinputs = if vk_commitment.is_some() {
+    let nr_pubinputs = if commitment_key.is_some() {
         if nb_k < 2 {
             return Err(Groth16Error::Bsb22InvalidVerifyingKeyBinary);
         }
@@ -185,14 +222,16 @@ pub fn parse_gnark_vk_bytes(bytes: &[u8]) -> Result<Groth16VerifyingkeyOwned, Gr
         nb_k - 1
     };
 
-    Ok(Groth16VerifyingkeyOwned {
+    Ok(RawVk {
+        alpha_g1,
+        beta_g1,
+        beta_g2,
+        gamma_g2,
+        delta_g1,
+        delta_g2,
+        k,
+        commitment_key,
         nr_pubinputs,
-        vk_alpha_g1,
-        vk_beta_g2,
-        vk_gamma_g2,
-        vk_delta_g2,
-        vk_ic,
-        vk_commitment,
     })
 }
 
@@ -240,33 +279,73 @@ fn bsb22_vk_to_rust_const(
     setup: SetupKind,
     proving_key_sha256: &[u8; 32],
 ) -> Result<String, Groth16Error> {
-    if setup == SetupKind::Production && setup::delta_equals_gamma(&vk.vk_gamma_g2, &vk.vk_delta_g2)
-    {
+    let vk = ConstSource {
+        module: "groth16",
+        nr_pubinputs: vk.nr_pubinputs,
+        alpha_g1: &vk.vk_alpha_g1,
+        beta_g2: &vk.vk_beta_g2,
+        gamma_g2: &vk.vk_gamma_g2,
+        delta_g2: &vk.vk_delta_g2,
+        ic: &vk.vk_ic,
+        commitment_key: vk
+            .vk_commitment
+            .as_ref()
+            .map(|ck| (&ck.g2, &ck.g_sigma_neg_g2)),
+    };
+    vk_to_rust_const(&vk, const_name, setup, proving_key_sha256)
+}
+
+/// What the const generator needs from a parsed vk of either curve.
+/// `module` names the `groth16_solana` module holding the curve's
+/// `Groth16Verifyingkey` and `CommitmentVerifyingKey`.
+#[cfg(not(target_os = "solana"))]
+struct ConstSource<'a, const G1: usize, const G2: usize> {
+    module: &'a str,
+    nr_pubinputs: usize,
+    alpha_g1: &'a [u8; G1],
+    beta_g2: &'a [u8; G2],
+    gamma_g2: &'a [u8; G2],
+    delta_g2: &'a [u8; G2],
+    ic: &'a [[u8; G1]],
+    commitment_key: Option<(&'a [u8; G2], &'a [u8; G2])>,
+}
+
+#[cfg(not(target_os = "solana"))]
+fn vk_to_rust_const<const G1: usize, const G2: usize>(
+    vk: &ConstSource<'_, G1, G2>,
+    const_name: &str,
+    setup: SetupKind,
+    proving_key_sha256: &[u8; 32],
+) -> Result<String, Groth16Error> {
+    if setup == SetupKind::Production && setup::delta_equals_gamma(vk.gamma_g2, vk.delta_g2) {
         return Err(Groth16Error::ForgeableProductionVk);
     }
 
+    let module = vk.module;
     let mut out = String::new();
     out.push_str("// This file is generated by groth16_solana::vk::gnark.\n");
     out.push_str("// Do not edit by hand.\n\n");
     out.push_str(setup::header_warning(setup));
     // Import `CommitmentVerifyingKey` only when the vk contains one;
     // otherwise a commitment-free vk would trip the unused-import lint.
-    if vk.vk_commitment.is_some() {
-        out.push_str(
-            "use groth16_solana::groth16::{CommitmentVerifyingKey, Groth16Verifyingkey};\n\n",
-        );
+    if vk.commitment_key.is_some() {
+        out.push_str(&format!(
+            "use groth16_solana::{module}::{{CommitmentVerifyingKey, Groth16Verifyingkey}};\n\n"
+        ));
     } else {
-        out.push_str("use groth16_solana::groth16::Groth16Verifyingkey;\n\n");
+        out.push_str(&format!(
+            "use groth16_solana::{module}::Groth16Verifyingkey;\n\n"
+        ));
     }
 
     // The K-column slice needs a separate `static` binding because a
     // const can only borrow from another const / static with a
     // matching `'static` lifetime.
     out.push_str(&format!(
-        "static {const_name}_VK_IC: &[[u8; 64]] = &[\n",
+        "static {const_name}_VK_IC: &[[u8; {G1}]] = &[\n",
         const_name = const_name
     ));
-    for row in &vk.vk_ic {
+    for row in vk.ic {
         out.push_str(&format!("    [{}],\n", byte_list(row)));
     }
     out.push_str("];\n\n");
@@ -277,31 +356,19 @@ fn bsb22_vk_to_rust_const(
     ));
     out.push_str(&format!("    nr_pubinputs: {},\n", vk.nr_pubinputs));
 
-    out.push_str(&format!(
-        "    vk_alpha_g1: [{}],\n",
-        byte_list(&vk.vk_alpha_g1)
-    ));
-    out.push_str(&format!(
-        "    vk_beta_g2: [{}],\n",
-        byte_list(&vk.vk_beta_g2)
-    ));
-    out.push_str(&format!(
-        "    vk_gamma_g2: [{}],\n",
-        byte_list(&vk.vk_gamma_g2)
-    ));
-    out.push_str(&format!(
-        "    vk_delta_g2: [{}],\n",
-        byte_list(&vk.vk_delta_g2)
-    ));
+    out.push_str(&format!("    vk_alpha_g1: [{}],\n", byte_list(vk.alpha_g1)));
+    out.push_str(&format!("    vk_beta_g2: [{}],\n", byte_list(vk.beta_g2)));
+    out.push_str(&format!("    vk_gamma_g2: [{}],\n", byte_list(vk.gamma_g2)));
+    out.push_str(&format!("    vk_delta_g2: [{}],\n", byte_list(vk.delta_g2)));
     out.push_str(&format!("    vk_ic: {}_VK_IC,\n", const_name));
 
-    match &vk.vk_commitment {
-        Some(ck) => {
+    match vk.commitment_key {
+        Some((g2, g_sigma_neg_g2)) => {
             out.push_str("    vk_commitment: Some(CommitmentVerifyingKey {\n");
-            out.push_str(&format!("        g2: [{}],\n", byte_list(&ck.g2)));
+            out.push_str(&format!("        g2: [{}],\n", byte_list(g2)));
             out.push_str(&format!(
                 "        g_sigma_neg_g2: [{}],\n",
-                byte_list(&ck.g_sigma_neg_g2)
+                byte_list(g_sigma_neg_g2)
             ));
             out.push_str("    }),\n");
         }
@@ -390,21 +457,12 @@ impl<'a> Cursor<'a> {
         self.pos = end;
         Ok(out)
     }
-    fn skip(&mut self, n: usize) -> Result<(), Groth16Error> {
-        self.take(n).map(|_| ())
-    }
     fn remaining(&self) -> usize {
         self.buf.len().saturating_sub(self.pos)
     }
-    fn take_64(&mut self) -> Result<[u8; 64], Groth16Error> {
-        let s = self.take(64)?;
-        let mut out = [0u8; 64];
-        out.copy_from_slice(s);
-        Ok(out)
-    }
-    fn take_128(&mut self) -> Result<[u8; 128], Groth16Error> {
-        let s = self.take(128)?;
-        let mut out = [0u8; 128];
+    fn array<const N: usize>(&mut self) -> Result<[u8; N], Groth16Error> {
+        let s = self.take(N)?;
+        let mut out = [0u8; N];
         out.copy_from_slice(s);
         Ok(out)
     }
