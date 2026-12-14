@@ -15,13 +15,23 @@ import (
 )
 
 func TestGenerateIsDeterministic(t *testing.T) {
+	// 4 plain sets x 6 files + 4 bsb22 sets x 8 files
+	assertDeterministic(t, GenerateAll, 4*6+4*8)
+}
+
+func TestGenerateBLS12381IsDeterministic(t *testing.T) {
+	// 4 plain sets x 6 files + 1 bsb22 set x 8 files
+	assertDeterministic(t, GenerateAllBLS12381, 4*6+1*8)
+}
+
+func assertDeterministic(t *testing.T, generate func(string) error, want int) {
 	dirA := t.TempDir()
 	dirB := t.TempDir()
 
-	if err := GenerateAll(dirA); err != nil {
+	if err := generate(dirA); err != nil {
 		t.Fatalf("first run: %v", err)
 	}
-	if err := GenerateAll(dirB); err != nil {
+	if err := generate(dirB); err != nil {
 		t.Fatalf("second run: %v", err)
 	}
 
@@ -32,8 +42,7 @@ func TestGenerateIsDeterministic(t *testing.T) {
 	if len(entries) == 0 {
 		t.Fatal("no fixture files generated")
 	}
-	// 4 plain sets x 6 files + 4 bsb22 sets x 8 files
-	if want := 4*6 + 4*8; len(entries) != want {
+	if len(entries) != want {
 		t.Fatalf("expected %d fixture files, got %d", want, len(entries))
 	}
 
