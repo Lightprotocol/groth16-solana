@@ -65,44 +65,60 @@ check.
 32. `hash_to_field::tests::reduce_be_l48_wraps_on_final_add` — r,
     r + 1 and the largest multiple of r below 2^384, where the final
     add wraps past r
-33. `vk::gnark::tests::parse_bsb22_vk_shape`
-34. `vk::gnark::tests::rejects_truncated_input`
-35. `vk::gnark::tests::rejects_trailing_bytes`
-36. `vk::gnark::tests::rejects_oversized_nb_k_without_allocating`
-37. `vk::gnark::tests::rejects_multi_commitment`
-38. `vk::gnark::tests::rejects_multi_commitment_keys`
-39. `vk::gnark::tests::rejects_lockstep_mismatch`
-40. `vk::gnark::tests::rejects_committed_public_inputs`
-41. `vk::gnark::tests::bsb22_vk_to_rust_const_roundtrip` — includes the
+33. `vk::circom::tests::fq_modulus_constant_matches_ark` — pins
+    `FQ_MODULUS_BE` to `ark_bn254::Fq::MODULUS`
+34. `vk::gnark::tests::parse_bsb22_vk_shape`
+35. `vk::gnark::tests::rejects_truncated_input`
+36. `vk::gnark::tests::rejects_trailing_bytes`
+37. `vk::gnark::tests::rejects_oversized_nb_k_without_allocating`
+38. `vk::gnark::tests::rejects_multi_commitment`
+39. `vk::gnark::tests::rejects_multi_commitment_keys`
+40. `vk::gnark::tests::rejects_lockstep_mismatch`
+41. `vk::gnark::tests::rejects_committed_public_inputs`
+42. `vk::gnark::tests::bsb22_vk_to_rust_const_roundtrip` — includes the
     insecure-test-setup header, consts and compile guard
-42. `vk::gnark::tests::bsb22_vk_to_rust_const_production_has_no_guard`
-43. `vk::gnark::tests::bsb22_vk_to_rust_const_rejects_production_vk_with_delta_equal_gamma`
-44. `vk::gnark::tests::bsb22_vk_to_rust_const_accepts_insecure_test_vk_with_delta_equal_gamma`
-45. `vk::gnark::tests::generate_bsb22_vk_file_pins_proving_key_sha256`
+43. `vk::gnark::tests::bsb22_vk_to_rust_const_production_has_no_guard`
+44. `vk::gnark::tests::bsb22_vk_to_rust_const_rejects_production_vk_with_delta_equal_gamma`
+45. `vk::gnark::tests::bsb22_vk_to_rust_const_accepts_insecure_test_vk_with_delta_equal_gamma`
+46. `vk::gnark::tests::generate_bsb22_vk_file_pins_proving_key_sha256`
     — the SHA-256 of an "abc" proving key file appears in the
     generated const
-46. `vk::gnark::tests::generate_bsb22_vk_file_reports_io_error_for_missing_proving_key`
-47. `vk::gnark::tests::generate_bsb22_vk_file_reports_io_error_for_missing_input`
-48. `vk::setup::tests::proving_key_sha256_matches_known_vector` — FIPS
+47. `vk::gnark::tests::generate_bsb22_vk_file_reports_io_error_for_missing_proving_key`
+48. `vk::gnark::tests::generate_bsb22_vk_file_reports_io_error_for_missing_input`
+49. `vk::setup::tests::proving_key_sha256_matches_known_vector` — FIPS
     180-2 "abc"
-49. `vk::setup::tests::proving_key_sha256_streams_across_chunks` —
+50. `vk::setup::tests::proving_key_sha256_streams_across_chunks` —
     multi-chunk file vs one-shot SHA-256
-50. `vk::setup::tests::proving_key_sha256_reports_missing_file`
-51. `vk::setup::tests::metadata_marks_insecure_test_setup_with_compile_guard`
-52. `vk::setup::tests::metadata_production_has_no_compile_guard`
-53. `vk::setup::tests::metadata_export_name_depends_on_vk_source` —
+51. `vk::setup::tests::proving_key_sha256_reports_missing_file`
+52. `vk::setup::tests::metadata_marks_insecure_test_setup_with_compile_guard`
+53. `vk::setup::tests::metadata_production_has_no_compile_guard`
+54. `vk::setup::tests::metadata_export_name_depends_on_vk_source` —
     two vks with the same const name export different symbols
-54. `vk::setup::tests::find_setup_txts_reads_markers_between_other_bytes`
-55. `vk::setup::tests::find_setup_txts_returns_empty_without_markers`
-56. `vk::setup::tests::find_setup_txts_rejects_unterminated_marker`
-57. `vk::setup::tests::find_setup_txts_rejects_malformed_fields`
-58. `circom_vk_codegen::generates_const_with_vk_commitment_none`
-59. `circom_vk_codegen::insecure_test_setup_emits_flag_header_and_compile_guard`
-60. `circom_vk_codegen::production_setup_emits_flag_without_compile_guard`
-61. `circom_vk_codegen::rejects_production_vk_with_delta_equal_gamma`
-62. `circom_vk_codegen::rejects_empty_ic`
-63. `circom_vk_codegen::rejects_empty_point_coordinates`
-64. `readme_benchmarks::crate_docs_cu_table_matches_benchmarks` — pins
+55. `vk::setup::tests::find_setup_txts_reads_markers_between_other_bytes`
+56. `vk::setup::tests::find_setup_txts_returns_empty_without_markers`
+57. `vk::setup::tests::find_setup_txts_rejects_unterminated_marker`
+58. `vk::setup::tests::find_setup_txts_rejects_malformed_fields`
+59. `circom_vk_codegen::generates_const_with_vk_commitment_none`
+60. `circom_vk_codegen::insecure_test_setup_emits_flag_header_and_compile_guard`
+61. `circom_vk_codegen::production_setup_emits_flag_without_compile_guard`
+62. `circom_vk_codegen::rejects_production_vk_with_delta_equal_gamma`
+63. `circom_vk_codegen::rejects_empty_ic`
+64. `circom_vk_codegen::rejects_empty_point_coordinates`
+65. `circom_vk_codegen::rejects_coordinate_wider_than_32_bytes` — 2^256
+    used to lose its top byte instead of failing
+66. `circom_vk_codegen::rejects_g1_coordinate_equal_to_base_field_modulus`
+67. `circom_vk_codegen::rejects_g2_coordinate_equal_to_base_field_modulus`
+68. `circom_vk_codegen::accepts_largest_canonical_coordinate` — p - 1
+69. `circom_vk_codegen::rejects_g1_point_at_infinity` — snarkjs
+    `["0", "1", "0"]` used to become the affine point (0, 1)
+70. `circom_vk_codegen::rejects_ic_point_at_infinity`
+71. `circom_vk_codegen::rejects_g1_point_with_non_unit_z`
+72. `circom_vk_codegen::rejects_g2_point_at_infinity`
+73. `circom_vk_codegen::rejects_g2_point_with_non_unit_z`
+74. `circom_vk_codegen::rejects_non_bn254_curve` — `"curve": "bls12381"`
+75. `circom_vk_codegen::accepts_bn254_curve_names` — `bn128` (what
+    snarkjs writes) and `bn254`, case-insensitive
+76. `readme_benchmarks::crate_docs_cu_table_matches_benchmarks` — pins
     the CU table in the src/lib.rs crate docs (rendered into README.md
     by cargo-rdme) to the BENCHMARKS.md totals
 
