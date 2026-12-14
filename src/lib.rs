@@ -94,6 +94,9 @@ pub mod errors;
 pub mod groth16;
 pub(crate) mod syscalls;
 
+#[cfg(feature = "bls12-381")]
+pub mod bls12_381;
+
 #[cfg(feature = "circom")]
 pub mod proof_parser;
 
