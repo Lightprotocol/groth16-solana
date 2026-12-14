@@ -26,8 +26,11 @@ check-all:
 # exist before test-workspace because the mollusk failing.rs tests
 # load it.
 
+# The BLS12-381 SBF program (tests/program-bls12-381) is outside the
+# workspace: it builds, tests and benches through its own recipes.
+
 # Everything CI runs after toolchain setup
-ci: lint check-nostd build-circuit build build-program-profiled test-workspace test-unit bench check-benchmarks
+ci: lint check-nostd build-circuit build build-program-profiled test-workspace test-unit test-program-bls bench check-benchmarks bench-bls check-benchmarks-bls
 
 # Compile the rust-vk test circuit and generate its keys (requires npm + circom)
 build-circuit:
@@ -36,6 +39,22 @@ build-circuit:
 # Fail on uncommitted BENCHMARKS.md changes (bench regenerates it)
 check-benchmarks:
     git diff --exit-code BENCHMARKS.md
+
+# Fail on uncommitted BENCHMARKS-bls12-381.md changes (bench-bls regenerates it)
+check-benchmarks-bls:
+    git diff --exit-code BENCHMARKS-bls12-381.md
+
+# Regenerate the BLS12-381 known-answer vectors into a temporary file and
+# fail if they differ from the committed tests/bls12-381-kat-gen/kat.rs.
+# Not part of `ci`: run it after changing the generator.
+check-kat:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    tmp=$(mktemp)
+    trap 'rm -f "$tmp"' EXIT
+    cargo run --quiet --manifest-path tests/bls12-381-kat-gen/Cargo.toml > "$tmp"
+    rustfmt --edition 2021 "$tmp"
+    cmp "$tmp" tests/bls12-381-kat-gen/kat.rs
 
 # === Tests (per-suite test list in CLAUDE.md) ===
 
@@ -51,7 +70,7 @@ test-workspace:
 
 # Unit + codegen tests with every feature enabled
 test-unit:
-    cargo test -p groth16-solana --features "bsb22 gnark-vk circom-vk"
+    cargo test -p groth16-solana --features "bsb22 gnark-vk circom-vk bls12-381"
 
 # FFI differential tests against gnark (requires Go)
 test-ffi:
@@ -80,6 +99,24 @@ build-program:
 build-program-profiled:
     cargo build-sbf --manifest-path tests/program/Cargo.toml -- --features profile-program
 
+# === BLS12-381 SBF program (tests/program-bls12-381) ===
+
+# Standalone crate on mollusk-svm 0.13.4 (Agave 4.0, which executes the
+# SIMD-0388 curve syscalls); build.rs needs the Go toolchain like
+# tests/program. Its Cargo.lock is separate from the workspace's.
+
+# SBF build of the BLS12-381 verifier program
+build-program-bls:
+    cargo build-sbf --manifest-path tests/program-bls12-381/Cargo.toml
+
+# Mollusk tests: verification on every variant plus the negatives
+test-program-bls: build-program-bls
+    cargo test --manifest-path tests/program-bls12-381/Cargo.toml --test verify --test failing
+
+# Regenerate BENCHMARKS-bls12-381.md with the mollusk CU bench
+bench-bls: build-program-bls
+    cargo test --manifest-path tests/program-bls12-381/Cargo.toml --test bench_cu -- --ignored --nocapture
+
 # === Bench ===
 
 # Regenerate BENCHMARKS.md with the mollusk CU profiler
@@ -89,18 +126,32 @@ bench: build-program-profiled
 # === Formatting and linting ===
 
 # Format check, clippy, feature-matrix compile, README sync
-lint: fmt-check clippy check-features check-readme
+lint: fmt-check clippy fmt-check-standalone clippy-standalone check-features check-readme
 
 format: fmt
 
 fmt:
     cargo fmt --all
+    for m in {{ standalone }}; do cargo fmt --manifest-path $m/Cargo.toml; done
 
 fmt-check:
     cargo fmt --all -- --check
 
+# No workspace member enables `bls12-381`, so the second run lints the
+# BLS12-381 code of the root crate.
 clippy:
     cargo clippy --workspace --all-targets -- -D warnings
+    cargo clippy -p groth16-solana --all-targets --features "bsb22 gnark-vk circom-vk bls12-381" -- -D warnings
+
+# Crates outside the workspace (see `exclude` in Cargo.toml): the
+# workspace-wide fmt/clippy above do not reach them.
+standalone := "tests/program-bls12-381 tests/bls12-381-kat-gen"
+
+fmt-check-standalone:
+    for m in {{ standalone }}; do cargo fmt --manifest-path $m/Cargo.toml -- --check; done
+
+clippy-standalone:
+    for m in {{ standalone }}; do cargo clippy --manifest-path $m/Cargo.toml --all-targets -- -D warnings; done
 
 # Prove the solana-target dependency graph is really no_std: compile
 # against a sysroot containing only core and alloc (nightly build-std)
@@ -120,6 +171,7 @@ nostd_check := "cargo +nightly check -p groth16-solana --target ci/solana-nostd.
 check-nostd:
     {{ nostd_check }}
     {{ nostd_check }} --features bsb22
+    {{ nostd_check }} --features bls12-381
 
 # Compile groth16-solana with no features, each feature alone, and all features
 check-features:
@@ -129,6 +181,8 @@ check-features:
     cargo check -p groth16-solana --features circom
     cargo check -p groth16-solana --features bsb22
     cargo check -p groth16-solana --features bsb22-test
+    cargo check -p groth16-solana --features bls12-381
+    cargo check -p groth16-solana --features "gnark-vk bls12-381"
     cargo check -p groth16-solana --all-features
 
 # === README generation (cargo-rdme) ===
