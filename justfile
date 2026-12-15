@@ -27,11 +27,16 @@ check-all:
 # load it.
 
 # Everything CI runs after toolchain setup
-ci: lint check-nostd build-circuit build build-program-profiled test-workspace test-unit bench check-benchmarks
+ci: lint check-nostd build-circuit build check-vk build-program-profiled test-workspace test-unit bench check-benchmarks
 
 # Compile the rust-vk test circuit and generate its keys (requires npm + circom)
 build-circuit:
     cd tests/rust-vk && npm install && npm run build-all
+
+# Fail on uncommitted verifying_key.rs changes (the tests/rust-vk
+# build.rs regenerates it from the circuit build)
+check-vk:
+    git diff --exit-code tests/rust-vk/src/verifying_key.rs
 
 # Fail on uncommitted BENCHMARKS.md changes (bench regenerates it)
 check-benchmarks:

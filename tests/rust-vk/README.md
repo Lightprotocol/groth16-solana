@@ -31,7 +31,8 @@ npm run build-all
 This will:
 - Compile the circom circuit to R1CS and WASM
 - Run the Groth16 trusted setup
-- Contribute entropy to the ceremony
+- Apply a fixed public beacon as the phase 2 contribution, so the keys
+  and `src/verifying_key.rs` are the same on every run
 - Export the verification key JSON
 
 ## Running the Test
@@ -54,7 +55,8 @@ The `build.rs` script does two things:
    - Outputs `src/verifying_key.rs` containing the `VERIFYINGKEY` constant,
      plus `VERIFYINGKEY_PROVING_KEY_SHA256` (SHA-256 of the final zkey) and
      `VERIFYINGKEY_INSECURE_TEST_SETUP = true`
-   - The setup is a throwaway single-contribution phase 2, so it is declared
+   - The setup is a single phase 2 contribution from a fixed public beacon
+     (deterministic, and its randomness is public), so it is declared
      `SetupKind::InsecureTest` and the crate enables its
      `insecure-test-setup` feature by default
 
