@@ -30,79 +30,92 @@ check.
    test vk has delta == gamma (no phase-2 contribution), so
    `A = α, B = β, C = -L(x)` verifies for arbitrary inputs; the same
    forgery fails once delta differs
-9. `groth16::tests::bsb22_e2e::bsb22_e2e_verifies` — deterministic
-   gnark fixture, positive path
-10. `groth16::tests::bsb22_e2e::bsb22_e2e_rejects_mutated_public_input`
-11. `groth16::tests::bsb22_e2e::bsb22_e2e_rejects_public_input_greater_than_field_size`
-12. `groth16::tests::bsb22_e2e::bsb22_e2e_rejects_substituted_on_curve_commitment`
-13. `groth16::tests::bsb22_e2e::bsb22_e2e_rejects_substituted_on_curve_pok`
-14. `groth16::tests::bsb22_e2e::bsb22_e2e_rejects_swapped_commitment_and_pok`
-15. `groth16::tests::bsb22_e2e::bsb22_e2e_rejects_identity_commitment_and_pok`
-16. `groth16::tests::bsb22_e2e::bsb22_e2e_rejects_not_on_curve_commitment`
-17. `groth16::tests::bsb22_e2e::bsb22_e2e_rejects_not_on_curve_pok`
-18. `groth16::tests::bsb22_e2e::bsb22_e2e_rejects_tampered_commitment_key`
-19. `groth16::tests::bsb22_e2e::bsb22_e2e_new_rejects_bsb22_vk`
-20. `groth16::tests::bsb22_e2e::bsb22_e2e_new_with_commitment_rejects_standard_vk`
-21. `groth16::tests::bsb22_e2e::bsb22_e2e_new_with_commitment_rejects_short_vk_ic`
-22. `hash_to_field::tests::matches_gnark_empty` — gnark-crypto golden
+9. `groth16::tests::delta_equal_neg_gamma_vk_accepts_forged_proof` —
+   with delta == -gamma, `A = α, B = β, C = L(x)` verifies for
+   arbitrary inputs although the bytes of delta and gamma differ
+10. `groth16::tests::bsb22_e2e::bsb22_e2e_verifies` — deterministic
+    gnark fixture, positive path
+11. `groth16::tests::bsb22_e2e::bsb22_e2e_rejects_mutated_public_input`
+12. `groth16::tests::bsb22_e2e::bsb22_e2e_rejects_public_input_greater_than_field_size`
+13. `groth16::tests::bsb22_e2e::bsb22_e2e_rejects_substituted_on_curve_commitment`
+14. `groth16::tests::bsb22_e2e::bsb22_e2e_rejects_substituted_on_curve_pok`
+15. `groth16::tests::bsb22_e2e::bsb22_e2e_rejects_swapped_commitment_and_pok`
+16. `groth16::tests::bsb22_e2e::bsb22_e2e_rejects_identity_commitment_and_pok`
+17. `groth16::tests::bsb22_e2e::bsb22_e2e_rejects_not_on_curve_commitment`
+18. `groth16::tests::bsb22_e2e::bsb22_e2e_rejects_not_on_curve_pok`
+19. `groth16::tests::bsb22_e2e::bsb22_e2e_rejects_tampered_commitment_key`
+20. `groth16::tests::bsb22_e2e::bsb22_e2e_new_rejects_bsb22_vk`
+21. `groth16::tests::bsb22_e2e::bsb22_e2e_new_with_commitment_rejects_standard_vk`
+22. `groth16::tests::bsb22_e2e::bsb22_e2e_new_with_commitment_rejects_short_vk_ic`
+23. `hash_to_field::tests::matches_gnark_empty` — gnark-crypto golden
     vector
-23. `hash_to_field::tests::matches_gnark_abc` — golden vector
-24. `hash_to_field::tests::matches_gnark_zero_g1` — golden vector
-25. `hash_to_field::tests::matches_gnark_sequential` — golden vector
-26. `hash_to_field::tests::reference_matches_rfc9380_vectors` —
+24. `hash_to_field::tests::matches_gnark_abc` — golden vector
+25. `hash_to_field::tests::matches_gnark_zero_g1` — golden vector
+26. `hash_to_field::tests::matches_gnark_sequential` — golden vector
+27. `hash_to_field::tests::reference_matches_rfc9380_vectors` —
     validates the RustCrypto reference expander against all 10 RFC
     9380 CFRG vectors
-27. `hash_to_field::tests::expander_matches_reference_grid` —
+28. `hash_to_field::tests::expander_matches_reference_grid` —
     deterministic msg/dst-length grid vs that reference at L = 48
-28. `hash_to_field::tests::prop_expander_bsb22_shape` — proptest,
+29. `hash_to_field::tests::prop_expander_bsb22_shape` — proptest,
     64/16-byte shape (`PROPTEST_CASES`, default 1000)
-29. `hash_to_field::tests::prop_expander_max_msg` — proptest,
+30. `hash_to_field::tests::prop_expander_max_msg` — proptest,
     187/1-byte shape
-30. `hash_to_field::tests::prop_reduce_be_l48_matches_single_buffer`
+31. `hash_to_field::tests::prop_reduce_be_l48_matches_single_buffer`
     — proptest, production halved reduction vs arkworks'
     whole-buffer reduction
-31. `hash_to_field::tests::reduce_be_l48_matches_single_buffer_at_bounds`
-32. `hash_to_field::tests::reduce_be_l48_wraps_on_final_add` — r,
+32. `hash_to_field::tests::reduce_be_l48_matches_single_buffer_at_bounds`
+33. `hash_to_field::tests::reduce_be_l48_wraps_on_final_add` — r,
     r + 1 and the largest multiple of r below 2^384, where the final
     add wraps past r
-33. `vk::gnark::tests::parse_bsb22_vk_shape`
-34. `vk::gnark::tests::rejects_truncated_input`
-35. `vk::gnark::tests::rejects_trailing_bytes`
-36. `vk::gnark::tests::rejects_oversized_nb_k_without_allocating`
-37. `vk::gnark::tests::rejects_multi_commitment`
-38. `vk::gnark::tests::rejects_multi_commitment_keys`
-39. `vk::gnark::tests::rejects_lockstep_mismatch`
-40. `vk::gnark::tests::rejects_committed_public_inputs`
-41. `vk::gnark::tests::bsb22_vk_to_rust_const_roundtrip` — includes the
+34. `vk::gnark::tests::parse_bsb22_vk_shape`
+35. `vk::gnark::tests::rejects_truncated_input`
+36. `vk::gnark::tests::rejects_trailing_bytes`
+37. `vk::gnark::tests::rejects_oversized_nb_k_without_allocating`
+38. `vk::gnark::tests::rejects_multi_commitment`
+39. `vk::gnark::tests::rejects_multi_commitment_keys`
+40. `vk::gnark::tests::rejects_lockstep_mismatch`
+41. `vk::gnark::tests::rejects_committed_public_inputs`
+42. `vk::gnark::tests::bsb22_vk_to_rust_const_roundtrip` — includes the
     insecure-test-setup header, consts and compile guard
-42. `vk::gnark::tests::bsb22_vk_to_rust_const_production_has_no_guard`
-43. `vk::gnark::tests::bsb22_vk_to_rust_const_rejects_production_vk_with_delta_equal_gamma`
-44. `vk::gnark::tests::bsb22_vk_to_rust_const_accepts_insecure_test_vk_with_delta_equal_gamma`
-45. `vk::gnark::tests::generate_bsb22_vk_file_pins_proving_key_sha256`
+43. `vk::gnark::tests::bsb22_vk_to_rust_const_production_has_no_guard`
+44. `vk::gnark::tests::bsb22_vk_to_rust_const_rejects_production_vk_with_delta_equal_gamma`
+45. `vk::gnark::tests::bsb22_vk_to_rust_const_accepts_insecure_test_vk_with_delta_equal_gamma`
+46. `vk::gnark::tests::bsb22_vk_to_rust_const_rejects_production_vk_with_delta_equal_neg_gamma`
+47. `vk::gnark::tests::bsb22_vk_to_rust_const_accepts_insecure_test_vk_with_delta_equal_neg_gamma`
+48. `vk::gnark::tests::generate_bsb22_vk_file_pins_proving_key_sha256`
     — the SHA-256 of an "abc" proving key file appears in the
     generated const
-46. `vk::gnark::tests::generate_bsb22_vk_file_reports_io_error_for_missing_proving_key`
-47. `vk::gnark::tests::generate_bsb22_vk_file_reports_io_error_for_missing_input`
-48. `vk::setup::tests::proving_key_sha256_matches_known_vector` — FIPS
+49. `vk::gnark::tests::generate_bsb22_vk_file_reports_io_error_for_missing_proving_key`
+50. `vk::gnark::tests::generate_bsb22_vk_file_reports_io_error_for_missing_input`
+51. `vk::setup::tests::proving_key_sha256_matches_known_vector` — FIPS
     180-2 "abc"
-49. `vk::setup::tests::proving_key_sha256_streams_across_chunks` —
+52. `vk::setup::tests::proving_key_sha256_streams_across_chunks` —
     multi-chunk file vs one-shot SHA-256
-50. `vk::setup::tests::proving_key_sha256_reports_missing_file`
-51. `vk::setup::tests::metadata_marks_insecure_test_setup_with_compile_guard`
-52. `vk::setup::tests::metadata_production_has_no_compile_guard`
-53. `vk::setup::tests::metadata_export_name_depends_on_vk_source` —
+53. `vk::setup::tests::proving_key_sha256_reports_missing_file`
+54. `vk::setup::tests::metadata_marks_insecure_test_setup_with_compile_guard`
+55. `vk::setup::tests::metadata_production_has_no_compile_guard`
+56. `vk::setup::tests::metadata_export_name_depends_on_vk_source` —
     two vks with the same const name export different symbols
-54. `vk::setup::tests::find_setup_txts_reads_markers_between_other_bytes`
-55. `vk::setup::tests::find_setup_txts_returns_empty_without_markers`
-56. `vk::setup::tests::find_setup_txts_rejects_unterminated_marker`
-57. `vk::setup::tests::find_setup_txts_rejects_malformed_fields`
-58. `circom_vk_codegen::generates_const_with_vk_commitment_none`
-59. `circom_vk_codegen::insecure_test_setup_emits_flag_header_and_compile_guard`
-60. `circom_vk_codegen::production_setup_emits_flag_without_compile_guard`
-61. `circom_vk_codegen::rejects_production_vk_with_delta_equal_gamma`
-62. `circom_vk_codegen::rejects_empty_ic`
-63. `circom_vk_codegen::rejects_empty_point_coordinates`
-64. `readme_benchmarks::crate_docs_cu_table_matches_benchmarks` — pins
+57. `vk::setup::tests::find_setup_txts_reads_markers_between_other_bytes`
+58. `vk::setup::tests::find_setup_txts_returns_empty_without_markers`
+59. `vk::setup::tests::find_setup_txts_rejects_unterminated_marker`
+60. `vk::setup::tests::find_setup_txts_rejects_malformed_fields`
+61. `vk::setup::tests::fq_modulus_constant_matches_ark` — pins
+    `FQ_MODULUS_BE` to `ark_bn254::Fq::MODULUS`
+62. `vk::setup::tests::negate_g2_be_matches_ark` — the byte-level G2
+    negation behind the delta == -gamma check vs arkworks
+63. `vk::setup::tests::negate_g2_be_edge_cases` — identity, zero `y`
+    component, `y` component >= p, wrong lengths
+64. `vk::setup::tests::delta_equals_plus_minus_gamma_detects_both_signs`
+65. `circom_vk_codegen::generates_const_with_vk_commitment_none`
+66. `circom_vk_codegen::insecure_test_setup_emits_flag_header_and_compile_guard`
+67. `circom_vk_codegen::production_setup_emits_flag_without_compile_guard`
+68. `circom_vk_codegen::rejects_production_vk_with_delta_equal_gamma`
+69. `circom_vk_codegen::rejects_production_vk_with_delta_equal_neg_gamma`
+70. `circom_vk_codegen::rejects_empty_ic`
+71. `circom_vk_codegen::rejects_empty_point_coordinates`
+72. `readme_benchmarks::crate_docs_cu_table_matches_benchmarks` — pins
     the CU table in the src/lib.rs crate docs (rendered into README.md
     by cargo-rdme) to the BENCHMARKS.md totals
 

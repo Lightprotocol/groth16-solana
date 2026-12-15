@@ -51,7 +51,7 @@
 //!   can make the vk accept a proof for any public inputs). Such a vk
 //!   only compiles in a crate that enables an `insecure-test-setup`
 //!   feature. Declaring `SetupKind::Production` for a vk whose delta
-//!   equals its gamma (no phase-2 contribution) is an error.
+//!   equals its gamma (no phase-2 contribution) or `-gamma` is an error.
 //! - `<NAME>_SETUP_TXT` — both values as an exported, delimited string
 //!   (the `security.txt` technique), so they can be read back from a
 //!   program binary after deployment with `vk::setup::find_setup_txts`,
