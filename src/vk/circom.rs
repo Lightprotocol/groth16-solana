@@ -55,6 +55,11 @@ pub enum VkParseError {
 /// Raw verification key data as it appears in JSON files
 #[derive(Debug, Deserialize)]
 struct RawVerifyingKey {
+    /// snarkjs writes the ffjavascript curve name, "bn128" for BN254.
+    /// Optional so hand-written JSON without the field still parses.
+    #[serde(default)]
+    curve: Option<String>,
+
     #[serde(rename = "vk_alpha_1")]
     vk_alpha_1: Vec<String>,
 
@@ -71,15 +76,37 @@ struct RawVerifyingKey {
     ic: Vec<Vec<String>>,
 }
 
-/// Convert a bigint string to little-endian bytes, then reverse to big-endian
-fn bigint_string_to_be_bytes(s: &str, size: usize) -> Result<Vec<u8>, VkParseError> {
+/// BN254 base field (Fq) modulus p as 32 big-endian bytes:
+/// 21888242871839275222246405745257275088696311157297823662689037894645226208583
+/// = 0x30644e72e131a029b85045b68181585d97816a916871ca8d3c208c16d87cfd47.
+/// The `fq_modulus_constant_matches_ark` test pins it to
+/// `ark_bn254::Fq::MODULUS`.
+const FQ_MODULUS_BE: [u8; 32] = [
+    0x30, 0x64, 0x4e, 0x72, 0xe1, 0x31, 0xa0, 0x29, 0xb8, 0x50, 0x45, 0xb6, 0x81, 0x81, 0x58, 0x5d,
+    0x97, 0x81, 0x6a, 0x91, 0x68, 0x71, 0xca, 0x8d, 0x3c, 0x20, 0x8c, 0x16, 0xd8, 0x7c, 0xfd, 0x47,
+];
+
+/// Parse a decimal coordinate as a canonical BN254 base field element.
+/// Rejects values `>= p`; that also rejects anything wider than 32
+/// bytes, which would otherwise lose its high bytes when padded.
+fn parse_fq(s: &str) -> Result<BigUint, VkParseError> {
     let bigint = s
         .parse::<BigUint>()
         .map_err(|e| VkParseError::InvalidData(format!("Failed to parse bigint '{}': {}", s, e)))?;
+    if bigint >= BigUint::from_bytes_be(&FQ_MODULUS_BE) {
+        return Err(VkParseError::InvalidData(format!(
+            "coordinate {} is not below the BN254 base field modulus",
+            s
+        )));
+    }
+    Ok(bigint)
+}
 
-    let le_bytes = bigint.to_bytes_le();
+/// Convert a bigint string to little-endian bytes, then reverse to big-endian
+fn bigint_string_to_be_bytes(s: &str, size: usize) -> Result<Vec<u8>, VkParseError> {
+    let le_bytes = parse_fq(s)?.to_bytes_le();
 
-    // Pad to desired size
+    // Pad to desired size (lossless: parse_fq bounds the value below p)
     let mut padded = le_bytes;
     padded.resize(size, 0);
 
@@ -95,20 +122,63 @@ fn process_g1_component(component: &str) -> Result<Vec<u8>, VkParseError> {
 
 /// snarkjs stores points in projective form with a trailing z
 /// component ("1" for G1, ["1", "0"] for G2); the generated const only
-/// needs the affine part. Drops the trailing component, returning a
+/// needs the affine part. Splits off the trailing component, returning a
 /// meaningful error (instead of an integer-underflow panic) when the
 /// JSON field is an empty array.
-fn affine_components<'a, T>(point: &'a [T], field_name: &str) -> Result<&'a [T], VkParseError> {
-    point
-        .split_last()
-        .map(|(_z, affine)| affine)
-        .ok_or_else(|| {
-            VkParseError::InvalidData(format!(
-                "{} is empty; expected projective point coordinates \
-                 (affine components plus a trailing z component)",
-                field_name
-            ))
-        })
+fn split_projective<'a, T>(
+    point: &'a [T],
+    field_name: &str,
+) -> Result<(&'a T, &'a [T]), VkParseError> {
+    point.split_last().ok_or_else(|| {
+        VkParseError::InvalidData(format!(
+            "{} is empty; expected projective point coordinates \
+             (affine components plus a trailing z component)",
+            field_name
+        ))
+    })
+}
+
+fn not_affine_error(field_name: &str, z: &str, expected: &str) -> VkParseError {
+    VkParseError::InvalidData(format!(
+        "{} has z = {}, expected {}; snarkjs exports finite points with \
+         z = 1, and the point at infinity is not a valid verifying key element",
+        field_name, z, expected
+    ))
+}
+
+/// Affine coordinates of a G1 point; z must be exactly 1. Dropping any
+/// other z would turn e.g. the snarkjs infinity `["0", "1", "0"]` into
+/// the off-curve affine point (0, 1).
+fn g1_affine_components<'a>(
+    point: &'a [String],
+    field_name: &str,
+) -> Result<&'a [String], VkParseError> {
+    let (z, affine) = split_projective(point, field_name)?;
+    if parse_fq(z)? != BigUint::from(1u8) {
+        return Err(not_affine_error(field_name, &format!("{:?}", z), "\"1\""));
+    }
+    Ok(affine)
+}
+
+/// Affine coordinates of a G2 point; z must be exactly the Fq2 one,
+/// `["1", "0"]`.
+fn g2_affine_components<'a>(
+    point: &'a [Vec<String>],
+    field_name: &str,
+) -> Result<&'a [Vec<String>], VkParseError> {
+    let (z, affine) = split_projective(point, field_name)?;
+    let is_one = match z.as_slice() {
+        [c0, c1] => parse_fq(c0)? == BigUint::from(1u8) && parse_fq(c1)? == BigUint::from(0u8),
+        _ => false,
+    };
+    if !is_one {
+        return Err(not_affine_error(
+            field_name,
+            &format!("{:?}", z),
+            "[\"1\", \"0\"]",
+        ));
+    }
+    Ok(affine)
 }
 
 /// Process G2 point: concatenate two 32-byte LE components, reverse the full 64 bytes, then split
@@ -121,16 +191,10 @@ fn process_g2_component(components: &[String]) -> Result<(Vec<u8>, Vec<u8>), VkP
     }
 
     // Convert to LE bytes
-    let c0_le = components[0]
-        .parse::<BigUint>()
-        .map_err(|e| VkParseError::InvalidData(format!("Failed to parse bigint: {}", e)))?
-        .to_bytes_le();
-    let c1_le = components[1]
-        .parse::<BigUint>()
-        .map_err(|e| VkParseError::InvalidData(format!("Failed to parse bigint: {}", e)))?
-        .to_bytes_le();
+    let c0_le = parse_fq(&components[0])?.to_bytes_le();
+    let c1_le = parse_fq(&components[1])?.to_bytes_le();
 
-    // Pad to 32 bytes
+    // Pad to 32 bytes (lossless: parse_fq bounds both below p)
     let mut c0_padded = c0_le;
     c0_padded.resize(32, 0);
     let mut c1_padded = c1_le;
@@ -171,6 +235,18 @@ pub fn parse_vk_json_to_rust_string(
 ) -> Result<String, VkParseError> {
     let raw_vk: RawVerifyingKey = serde_json::from_str(json_content)?;
 
+    // Every coordinate below is reduced against the BN254 base field,
+    // so a key for another curve (e.g. snarkjs `--prime bls12381`)
+    // must fail here with a clear message.
+    if let Some(curve) = &raw_vk.curve {
+        if !curve.eq_ignore_ascii_case("bn128") && !curve.eq_ignore_ascii_case("bn254") {
+            return Err(VkParseError::InvalidData(format!(
+                "curve is \"{}\"; this generator supports only BN254 (snarkjs \"bn128\")",
+                curve
+            )));
+        }
+    }
+
     let mut output = String::new();
 
     // Header. `IC` has one entry per public input plus the constant
@@ -195,7 +271,7 @@ pub fn parse_vk_json_to_rust_string(
     // Process vk_alpha_g1 - flat [u8; 64]
     output.push_str("\tvk_alpha_g1: [");
     let mut alpha_bytes = Vec::new();
-    for component in affine_components(&raw_vk.vk_alpha_1, "vk_alpha_1")? {
+    for component in g1_affine_components(&raw_vk.vk_alpha_1, "vk_alpha_1")? {
         let bytes = process_g1_component(component)?;
         alpha_bytes.extend_from_slice(&bytes);
     }
@@ -211,7 +287,7 @@ pub fn parse_vk_json_to_rust_string(
     // Process vk_beta_g2 - flat [u8; 128]
     output.push_str("\tvk_beta_g2: [");
     let mut beta_bytes = Vec::new();
-    for pair in affine_components(&raw_vk.vk_beta_2, "vk_beta_2")? {
+    for pair in g2_affine_components(&raw_vk.vk_beta_2, "vk_beta_2")? {
         let (part0, part1) = process_g2_component(pair)?;
         beta_bytes.extend_from_slice(&part0);
         beta_bytes.extend_from_slice(&part1);
@@ -228,7 +304,7 @@ pub fn parse_vk_json_to_rust_string(
     // Process vk_gamma_g2 - flat [u8; 128]
     output.push_str("\tvk_gamma_g2: [");
     let mut gamma_bytes = Vec::new();
-    for pair in affine_components(&raw_vk.vk_gamma_2, "vk_gamma_2")? {
+    for pair in g2_affine_components(&raw_vk.vk_gamma_2, "vk_gamma_2")? {
         let (part0, part1) = process_g2_component(pair)?;
         gamma_bytes.extend_from_slice(&part0);
         gamma_bytes.extend_from_slice(&part1);
@@ -245,7 +321,7 @@ pub fn parse_vk_json_to_rust_string(
     // Process vk_delta_g2 - flat [u8; 128]
     output.push_str("\tvk_delta_g2: [");
     let mut delta_bytes = Vec::new();
-    for pair in affine_components(&raw_vk.vk_delta_2, "vk_delta_2")? {
+    for pair in g2_affine_components(&raw_vk.vk_delta_2, "vk_delta_2")? {
         let (part0, part1) = process_g2_component(pair)?;
         delta_bytes.extend_from_slice(&part0);
         delta_bytes.extend_from_slice(&part1);
@@ -267,7 +343,7 @@ pub fn parse_vk_json_to_rust_string(
     for (point_index, point) in raw_vk.ic.iter().enumerate() {
         output.push_str("\t\t[");
         let mut point_bytes = Vec::new();
-        for component in affine_components(point, &format!("IC[{}]", point_index))? {
+        for component in g1_affine_components(point, &format!("IC[{}]", point_index))? {
             let bytes = process_g1_component(component)?;
             point_bytes.extend_from_slice(&bytes);
         }
@@ -347,4 +423,16 @@ pub fn generate_vk_file(
     fs::write(output_path, rust_code)?;
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ark_ff::PrimeField;
+
+    #[test]
+    fn fq_modulus_constant_matches_ark() {
+        let modulus: BigUint = ark_bn254::Fq::MODULUS.into();
+        assert_eq!(BigUint::from_bytes_be(&FQ_MODULUS_BE), modulus);
+    }
 }
