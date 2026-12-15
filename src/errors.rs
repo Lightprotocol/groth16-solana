@@ -39,8 +39,10 @@ pub enum Groth16Error {
     Bsb22InvalidVerifyingKeyBinary,
     /// The verifying key contains a BSB22 Pedersen commitment key but
     /// the standard constructor was used. Call
-    /// `Groth16Verifier::new_with_commitment` instead. Not feature
-    /// gated because standard builds must also refuse BSB22 vks.
+    /// `Groth16Verifier::new_with_commitment` instead (BN254; BSB22
+    /// over BLS12-381 is not implemented yet, so there every vk with a
+    /// commitment key is refused). Not feature gated because standard
+    /// builds must also refuse BSB22 vks.
     #[error("UnexpectedCommitmentKey")]
     UnexpectedCommitmentKey,
     /// The gnark circuit commits to public inputs
@@ -51,7 +53,8 @@ pub enum Groth16Error {
     #[error("Bsb22CommittedPublicInputsUnsupported")]
     Bsb22CommittedPublicInputsUnsupported,
     /// Reading the vk.bin or proving key, or writing the generated Rust
-    /// file, failed in `generate_bsb22_vk_file` — a filesystem problem
+    /// file, failed in `generate_bsb22_vk_file` or
+    /// `bls12_381::generate_vk_file` — a filesystem problem
     /// (wrong path, permissions), not a malformed verifying key.
     #[cfg(feature = "gnark-vk")]
     #[error("Bsb22VkFileIoFailed")]

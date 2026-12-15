@@ -3,9 +3,13 @@
 // tests/program/build.rs:
 //
 //	go run ./cmd/benchgen <out-dir>
+//
+// `-curve bls12-381` writes the BLS12-381 sets instead
+// (bench.GenerateAllBLS12381).
 package main
 
 import (
+	"flag"
 	"fmt"
 	"os"
 
@@ -13,11 +17,22 @@ import (
 )
 
 func main() {
-	if len(os.Args) != 2 {
-		fmt.Fprintln(os.Stderr, "usage: benchgen <out-dir>")
+	curve := flag.String("curve", "bn254", "bn254 or bls12-381")
+	flag.Parse()
+	if flag.NArg() != 1 {
+		fmt.Fprintln(os.Stderr, "usage: benchgen [-curve bn254|bls12-381] <out-dir>")
 		os.Exit(2)
 	}
-	if err := bench.GenerateAll(os.Args[1]); err != nil {
+	generate := bench.GenerateAll
+	switch *curve {
+	case "bn254":
+	case "bls12-381":
+		generate = bench.GenerateAllBLS12381
+	default:
+		fmt.Fprintf(os.Stderr, "benchgen: unknown curve %q\n", *curve)
+		os.Exit(2)
+	}
+	if err := generate(flag.Arg(0)); err != nil {
 		fmt.Fprintln(os.Stderr, "benchgen:", err)
 		os.Exit(1)
 	}

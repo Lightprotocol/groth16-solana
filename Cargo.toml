@@ -1,5 +1,10 @@
 [workspace]
 members = [".", "tests/rust-vk", "tests/gnark-ffi", "tests/program"]
+# BLS12-381 SBF test program: its own lockfile and a newer mollusk
+# (Agave 4.0, which registers the SIMD-0388 curve syscalls) that must
+# not leak into the workspace lockfile. The KAT generator is a
+# one-off, unpublished tool.
+exclude = ["tests/program-bls12-381", "tests/bls12-381-kat-gen"]
 resolver = "2"
 
 # Pin transitive deps that would otherwise require edition2024 and
@@ -19,7 +24,7 @@ check-cfg = ['cfg(target_os, values("solana"))']
 name = "groth16-solana"
 version = "0.3.1"
 edition = "2021"
-description = "groth16 verification with solana alt_bn128 syscalls"
+description = "groth16 verification with solana alt_bn128 and BLS12-381 syscalls"
 repository = "https://github.com/Lightprotocol/groth16-solana"
 license = "MIT"
 
@@ -34,6 +39,10 @@ circom-prover = { version = "0.1", optional = true }
 
 [target.'cfg(target_os = "solana")'.dependencies]
 pinocchio = "0.10"
+# SIMD-0388 curve syscalls (`sol_curve_*`) with the post-5.0
+# `sol_curve_pairing_map` signature and `curve_constants`; pinocchio
+# 0.10 still re-exports the 4.x declarations.
+solana-define-syscall = { version = "5.4", optional = true }
 
 [target.'cfg(not(target_os = "solana"))'.dependencies]
 solana-bn254 = "3"
@@ -43,6 +52,8 @@ ark-serialize = { version = "0.6", default-features = false }
 # there (see src/syscalls.rs). The `bsb22` feature activates this
 # optional dep; that activation is a no-op on the solana target.
 sha2 = { version = "0.10", default-features = false, optional = true }
+# Host implementation of the SIMD-0388 BLS12-381 syscalls (blst).
+solana-bls12-381-syscall = { version = "0.1.1", optional = true }
 
 
 [dev-dependencies]
@@ -54,6 +65,7 @@ serde = "1.0.195"
 serde_json = "1.0.111"
 elliptic-curve = { version = "0.13", default-features = false, features = ["hash2curve"] }
 proptest = "1"
+ark-bls12-381 = { version = "0.6", default-features = false, features = ["curve"] }
 
 [features]
 # snarkjs verification_key.json parser + Rust-const generator (vk::circom).
@@ -70,3 +82,6 @@ bsb22 = ["sha2", "dep:ark-bn254", "dep:ark-ff"]
 # FFI tests in tests/gnark-ffi/ can compare it against gnark-crypto.
 # Not a stable API surface.
 bsb22-test = ["bsb22"]
+# Groth16 over BLS12-381 via the SIMD-0388 `sol_curve_*` syscalls
+# (groth16_solana::bls12_381). Independent of the BN254 features.
+bls12-381 = ["dep:solana-define-syscall", "dep:solana-bls12-381-syscall"]

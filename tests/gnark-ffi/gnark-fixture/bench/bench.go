@@ -23,6 +23,10 @@
 // TestGenerateIsDeterministic; if a gnark upgrade ever samples
 // randomness concurrently the test fails.
 //
+// GenerateAllBLS12381 writes the same circuit family over BLS12-381
+// (file names prefixed with "bls12_381_", seeds derived from that
+// prefixed label) for the groth16_solana::bls12_381 tests.
+//
 // SECURITY NOTE: deterministic setup means PUBLICLY KNOWN toxic waste.
 // These keys are for CU benchmarks only.
 package bench
@@ -40,6 +44,7 @@ import (
 
 	"github.com/consensys/gnark-crypto/ecc"
 	"github.com/consensys/gnark/backend/groth16"
+	groth16_bls12381 "github.com/consensys/gnark/backend/groth16/bls12-381"
 	groth16_bn254 "github.com/consensys/gnark/backend/groth16/bn254"
 	"github.com/consensys/gnark/constraint"
 	"github.com/consensys/gnark/frontend"
@@ -123,25 +128,40 @@ func assignment(withCommitment bool, n int) (frontend.Circuit, []*big.Int) {
 //	{plain,bsb22}_{N}_public_inputs.bin  (N*32 bytes, big-endian)
 //	bsb22_{N}_commitment.bin, bsb22_{N}_pok.bin
 func GenerateAll(outDir string) error {
+	return generateAll(outDir, ecc.BN254, "", PublicInputCounts)
+}
+
+// GenerateAllBLS12381 is GenerateAll over BLS12-381, each file name
+// prefixed with "bls12_381_" (G1 96 bytes, G2 192 bytes, public inputs
+// still 32 bytes each): the plain sets and only bsb22_1, the one BSB22
+// set the BLS12-381 tests read (the verifier has no BSB22 yet).
+func GenerateAllBLS12381(outDir string) error {
+	return generateAll(outDir, ecc.BLS12_381, "bls12_381_", []int{1})
+}
+
+func generateAll(outDir string, curve ecc.ID, prefix string, bsb22Counts []int) error {
 	if err := os.MkdirAll(outDir, 0o755); err != nil {
 		return err
 	}
-	for _, withCommitment := range []bool{false, true} {
-		for _, n := range PublicInputCounts {
-			if err := generate(outDir, withCommitment, n); err != nil {
-				return err
-			}
+	for _, n := range PublicInputCounts {
+		if err := generate(outDir, curve, prefix, false, n); err != nil {
+			return err
+		}
+	}
+	for _, n := range bsb22Counts {
+		if err := generate(outDir, curve, prefix, true, n); err != nil {
+			return err
 		}
 	}
 	return nil
 }
 
-func generate(outDir string, withCommitment bool, n int) error {
+func generate(outDir string, curve ecc.ID, prefix string, withCommitment bool, n int) error {
 	mode := "plain"
 	if withCommitment {
 		mode = "bsb22"
 	}
-	label := fmt.Sprintf("%s_%d", mode, n)
+	label := fmt.Sprintf("%s%s_%d", prefix, mode, n)
 
 	// Per-variant deterministic randomness, independent of variant
 	// iteration order. Restored on return so callers (tests) are not
@@ -151,7 +171,7 @@ func generate(outDir string, withCommitment bool, n int) error {
 	defer func() { rand.Reader = prevReader }()
 
 	shape := &BenchCircuit{withCommitment: withCommitment, X: make([]frontend.Variable, n)}
-	cs, err := frontend.Compile(ecc.BN254.ScalarField(), r1cs.NewBuilder, shape)
+	cs, err := frontend.Compile(curve.ScalarField(), r1cs.NewBuilder, shape)
 	if err != nil {
 		return fmt.Errorf("%s: compile: %w", label, err)
 	}
@@ -181,7 +201,7 @@ func generate(outDir string, withCommitment bool, n int) error {
 	}
 
 	assign, pubs := assignment(withCommitment, n)
-	w, err := frontend.NewWitness(assign, ecc.BN254.ScalarField())
+	w, err := frontend.NewWitness(assign, curve.ScalarField())
 	if err != nil {
 		return fmt.Errorf("%s: witness: %w", label, err)
 	}
@@ -197,13 +217,9 @@ func generate(outDir string, withCommitment bool, n int) error {
 		return fmt.Errorf("%s: native verify: %w", label, err)
 	}
 
-	bnProof, ok := proof.(*groth16_bn254.Proof)
-	if !ok {
-		return fmt.Errorf("%s: unexpected proof type %T", label, proof)
-	}
-	vkBN, ok := vk.(*groth16_bn254.VerifyingKey)
-	if !ok {
-		return fmt.Errorf("%s: unexpected vk type %T", label, vk)
+	raw, err := rawProof(proof)
+	if err != nil {
+		return fmt.Errorf("%s: %w", label, err)
 	}
 
 	write := func(name string, data []byte) error {
@@ -214,7 +230,7 @@ func generate(outDir string, withCommitment bool, n int) error {
 	if err != nil {
 		return fmt.Errorf("%s: create vk: %w", label, err)
 	}
-	if _, err := vkBN.WriteRawTo(vkFile); err != nil {
+	if _, err := vk.WriteRawTo(vkFile); err != nil {
 		vkFile.Close()
 		return fmt.Errorf("%s: write vk: %w", label, err)
 	}
@@ -236,30 +252,25 @@ func generate(outDir string, withCommitment bool, n int) error {
 		return fmt.Errorf("%s: close pk: %w", label, err)
 	}
 
-	ar := bnProof.Ar.RawBytes()
-	bs := bnProof.Bs.RawBytes()
-	krs := bnProof.Krs.RawBytes()
-	if err := write("proof_a", ar[:]); err != nil {
+	if err := write("proof_a", raw.a); err != nil {
 		return err
 	}
-	if err := write("proof_b", bs[:128]); err != nil {
+	if err := write("proof_b", raw.b); err != nil {
 		return err
 	}
-	if err := write("proof_c", krs[:]); err != nil {
+	if err := write("proof_c", raw.c); err != nil {
 		return err
 	}
 
 	if withCommitment {
-		if len(bnProof.Commitments) != 1 {
+		if len(raw.commitments) != 1 {
 			return fmt.Errorf("%s: expected 1 proof commitment, got %d",
-				label, len(bnProof.Commitments))
+				label, len(raw.commitments))
 		}
-		cmt := bnProof.Commitments[0].RawBytes()
-		pok := bnProof.CommitmentPok.RawBytes()
-		if err := write("commitment", cmt[:]); err != nil {
+		if err := write("commitment", raw.commitments[0]); err != nil {
 			return err
 		}
-		if err := write("pok", pok[:]); err != nil {
+		if err := write("pok", raw.pok); err != nil {
 			return err
 		}
 	}
@@ -269,6 +280,37 @@ func generate(outDir string, withCommitment bool, n int) error {
 		pubBytes = append(pubBytes, p.FillBytes(make([]byte, 32))...)
 	}
 	return write("public_inputs", pubBytes)
+}
+
+// proofBytes holds a proof's points in gnark's uncompressed RawBytes
+// encoding (the verifier's big-endian layout on both curves).
+type proofBytes struct {
+	a, b, c     []byte
+	commitments [][]byte
+	pok         []byte
+}
+
+func rawProof(proof groth16.Proof) (proofBytes, error) {
+	switch p := proof.(type) {
+	case *groth16_bn254.Proof:
+		ar, bs, krs, pok := p.Ar.RawBytes(), p.Bs.RawBytes(), p.Krs.RawBytes(), p.CommitmentPok.RawBytes()
+		out := proofBytes{a: ar[:], b: bs[:], c: krs[:], pok: pok[:]}
+		for i := range p.Commitments {
+			cmt := p.Commitments[i].RawBytes()
+			out.commitments = append(out.commitments, cmt[:])
+		}
+		return out, nil
+	case *groth16_bls12381.Proof:
+		ar, bs, krs, pok := p.Ar.RawBytes(), p.Bs.RawBytes(), p.Krs.RawBytes(), p.CommitmentPok.RawBytes()
+		out := proofBytes{a: ar[:], b: bs[:], c: krs[:], pok: pok[:]}
+		for i := range p.Commitments {
+			cmt := p.Commitments[i].RawBytes()
+			out.commitments = append(out.commitments, cmt[:])
+		}
+		return out, nil
+	default:
+		return proofBytes{}, fmt.Errorf("unexpected proof type %T", proof)
+	}
 }
 
 // interface conformance for the crypto/rand.Reader swap
